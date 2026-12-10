@@ -11,6 +11,7 @@ from xtr_orm import ConnectionRegistry, DatabaseManager
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+    from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncEngine
     from xtr_console.command import CommandArguments, CommandDescriptor, CommandSignature
@@ -51,8 +52,9 @@ def connections(engine: AsyncEngine, migrator: Migrator, database_url: str) -> C
 
 
 @pytest.fixture
-def tester(connections: ConnectionRegistry) -> ApplicationTester:
+def tester(connections: ConnectionRegistry, tmp_path: Path) -> ApplicationTester:
     application = Application("test", catch_exceptions=False)
     application.use_invoker(_RegistryInvoker(connections))
-    # Wide enough that no table column is truncated before a test reads it.
-    return ApplicationTester(application, width=200)
+    # Wide enough that no table column is truncated before a test reads it,
+    # however long the scratch path the test runs under.
+    return ApplicationTester(application, width=len(str(tmp_path)) + 200)

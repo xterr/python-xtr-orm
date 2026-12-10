@@ -355,6 +355,51 @@ the primary, and a child task's writes do not stick its parent, whose context it
 A block can be sent elsewhere with advanced-alchemy's `primary_context()` and
 `replica_context()`, from `advanced_alchemy.routing`.
 
+## A unit of work of one's own
+
+A service that serves the whole application — not the one request being handled — must not
+write through the session of the unit of work under way: committing its write would commit
+whatever the application has pending, and a rollback of that request would take the write
+back. Give it the kernel's `ScopeFactoryInterface` and let each read and write run in a unit
+of its own:
+
+```python
+from xtr_orm import own_unit_session
+
+
+async def record_a_sign_in() -> None:
+    async with own_unit_session(scope_factory, "default") as session:
+        session.add(SignIn(...))
+        await session.commit()
+```
+
+The connection named — the default one when left out — is the one the application configured:
+the session yielded is the same one `ConnectionRegistry.session` returns within the unit,
+session options and replica routing included.
+
+A read that must see the latest committed state passes `primary=True`: the unit reads the
+primary even before any write — a count guarded by a lock, a lookup deciding whether to sign
+a session out — where a replica could answer with a state already stale. The stickiness
+lasts the block: the unit around it reads from where it did. The default leaves the unit's
+reads where the connection routes them.
+
+## Instants in UTC
+
+`UtcDateTime` is the column an instant is stored in, in UTC, whatever the database keeps:
+what goes in is moved to UTC and handed to the driver as exactly a plain naive `datetime`
+— a naive instant is refused with `InvalidArgumentError` rather than guessed at — and what
+comes back is handed over as UTC. Databases do not agree on time zones — PostgreSQL keeps
+one, SQLite and MySQL drop it — and the drivers do not agree either; the type settles the
+zone on both sides. A generated revision imports it as
+`xtr_orm.utc_datetime.UtcDateTime`.
+
+```python
+from sqlalchemy import Column, Table
+from xtr_orm import UtcDateTime
+
+Table("passkey", metadata, Column("last_used_at", UtcDateTime()))
+```
+
 ## Mapping tables from a bundle
 
 A library can bring its own tables to an application's database — tables whose prefix, names
@@ -430,6 +475,49 @@ class InvoicingDriver(MappingDriverInterface):
   configuration: a plain name and a plain flag. One still holding a `%name%` reference is
   refused, naming the parameter, as is a connection parameter holding something that is not a
   name at all — a name is never coerced out of it, since a connection may be called `7`.
+
+### One table per shipped model
+
+Most drivers are one shape: a library ships models, and a deployment maps each onto the table
+built for it. `MappingDriver` is that driver ready-made — hand it the table prefix, one
+`ModelMapping` per model (the shipped model, the class configured for it — the table is skipped
+where that is another — the table's name, what builds it, and where each attribute lives), and
+the error a second deployment is refused with, so a library keeps raising its own:
+
+```python
+from typing import final
+
+from xtr_orm import MappingDriver, ModelMapping
+
+
+@final
+class PasskeyDriver(MappingDriver):
+    def __init__(self, table_prefix: str = "passkeys_") -> None:
+        super().__init__(
+            table_prefix,
+            (
+                ModelMapping(
+                    CredentialRecord,
+                    CredentialRecord,
+                    f"{table_prefix}credential_record",
+                    credential_record_table,
+                    CREDENTIAL_RECORD_FIELDS,
+                ),
+            ),
+            refusal=InvalidConfigurationError,
+        )
+```
+
+`load_metadata` stays idempotent — a table already in the definitions is mapped against and left
+out of the answer — and the mapping goes into a registry of the driver's own, so `_dispose` (kept
+private: a process that builds one deployment never calls it) takes back only what the driver
+installed and leaves an application's own classes mapped. One deployment per process: a second
+driver mapping a shipped model onto a different table is refused naming both.
+
+Two helpers answer around it: `mapped_table(model)` names the table a model was mapped to —
+what a repository names its conditions' columns through, whether the table is the library's or
+the application mapped its own class to — and `columns(table, fields)` pairs each attribute with
+the column keeping it, in the shape `map_imperatively` takes.
 
 ## Console commands
 
