@@ -8,7 +8,7 @@
   when the statement was recorded.
 #}
 {% block toolbar %}
-{% from "@xtr_web_profiler/profiler/toolbar_item.html.j2" import toolbar_item %}
+{% from "@web_profiler/profiler/toolbar_item.html.j2" import toolbar_item %}
 {% set count = collector.data.get("count") or 0 %}
 {% set broken = collector.data.get("errors") or 0 %}
 {% set repeated = collector.data.get("repeated") or [] %}

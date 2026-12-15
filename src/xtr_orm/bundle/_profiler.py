@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 __all__ = ["register_profiler"]
 
 _NAME: Final = "orm"
-_TEMPLATE: Final = "@xtr_orm/collector/orm.html.j2"
+_TEMPLATE: Final = "@orm/collector/orm.html.j2"
 _PRIORITY: Final = 260
 
 
